@@ -245,8 +245,6 @@
       });
     }
 
-    // --- tooltip ---
-
     function tooltipContent(s) {
       const name = s.name || String(s.mmsi);
       const parts = [];
@@ -255,8 +253,6 @@
       if (s.navStatus) parts.push(s.navStatus);
       return name + (parts.length ? "\n" + parts.join("  ") : "");
     }
-
-    // --- detail panel ---
 
     const SHIP_TYPES = {
       20: "wing in ground", 30: "fishing", 31: "towing", 32: "towing (large)",
@@ -340,8 +336,6 @@
       }
     }
 
-    // --- safety log ---
-
     safetyHeader.addEventListener("click", () => {
       safetyEl.classList.toggle("open");
     });
@@ -361,8 +355,6 @@
         return `<div class="safety-msg"><span class="ts">[${ts}]</span> ${m.mmsi} — ${m.text}</div>`;
       }).join("");
     }
-
-    // --- poll loop ---
 
     async function poll() {
       try {
@@ -398,7 +390,6 @@
           }
         }
 
-        // update panel if open
         if (selectedMmsi && shipData.has(selectedMmsi)) {
           showPanel(shipData.get(selectedMmsi));
         }
