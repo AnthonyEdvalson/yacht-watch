@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>yacht watch</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #222;
+      color: #ccc;
+      font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', monospace;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    #header {
+      display: flex;
+      align-items: center;
+      gap: 2rem;
+      padding: 0.6rem 1rem;
+      background: #1a1a1a;
+      border-bottom: 1px solid #333;
+    }
+    #header h1 {
+      color: #d05030;
+      font-size: 1.2rem;
+      font-weight: 400;
+    }
+    #stats {
+      font-size: 0.75rem;
+      color: #666;
+      display: flex;
+      gap: 1.5rem;
+    }
+    #stats .val { color: #ccc; }
+
+    #main {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+    #map { flex: 1; }
+
+    /* detail panel */
+    #panel {
+      width: 0;
+      overflow: hidden;
+      background: #1a1a1a;
+      border-left: 1px solid #333;
+      display: none;
+      flex-direction: column;
+      font-size: 0.75rem;
+    }
+    #panel.open {
+      display: flex;
+      width: 300px;
+    }
+    #panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.6rem 0.8rem;
+      border-bottom: 1px solid #333;
+    }
+    #panel-header h2 {
+      font-size: 0.85rem;
+      font-weight: 400;
+      color: #d05030;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #panel-close {
+      background: none;
+      border: none;
+      color: #666;
+      cursor: pointer;
+      font-size: 1rem;
+      font-family: inherit;
+      padding: 0 0.3rem;
+    }
+    #panel-close:hover { color: #ccc; }
+    #panel-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0.6rem 0.8rem;
+    }
+    .prow {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.25rem 0;
+      border-bottom: 1px solid #2a2a2a;
+    }
+    .prow .pk { color: #666; }
+    .prow .pv { color: #ccc; text-align: right; }
+
+    /* safety footer */
+    #safety {
+      background: #1a1a1a;
+      border-top: 1px solid #333;
+      font-size: 0.7rem;
+    }
+    #safety-header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.35rem 1rem;
+      cursor: pointer;
+      user-select: none;
+      color: #666;
+    }
+    #safety-header:hover { color: #ccc; }
+    #safety-header .badge { color: #d05030; }
+    #safety.has-messages { background: #d05030; }
+    #safety.has-messages #safety-header { color: #111; }
+    #safety.has-messages #safety-header:hover { color: #000; }
+    #safety.has-messages #safety-header .badge { color: #111; font-weight: bold; }
+    #safety.has-messages .safety-msg { color: #222; border-bottom-color: #c04828; }
+    #safety.has-messages .safety-msg .ts { color: #444; }
+    #safety.has-messages .safety-empty { color: #444; }
+    #safety-body {
+      display: none;
+      max-height: 120px;
+      overflow-y: auto;
+      padding: 0 1rem 0.4rem;
+    }
+    #safety.open #safety-body { display: block; }
+    .safety-msg {
+      padding: 0.15rem 0;
+      border-bottom: 1px solid #2a2a2a;
+      color: #999;
+    }
+    .safety-msg .ts { color: #666; }
+    .safety-empty { color: #444; }
+
+    /* tooltip */
+    .ship-tip {
+      background: #1a1a1a !important;
+      border: 1px solid #333 !important;
+      color: #ccc !important;
+      font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', monospace !important;
+      font-size: 0.7rem !important;
+      padding: 0.3rem 0.5rem !important;
+      white-space: pre-line !important;
+    }
+    .ship-tip::before { border-top-color: #333 !important; }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <h1>yacht watch</h1>
+    <div id="stats">
+      <span>ships: <span class="val" id="ship-count">0</span></span>
+    </div>
+  </div>
+  <div id="main">
+    <div id="map"></div>
+    <div id="panel">
+      <div id="panel-header">
+        <h2 id="panel-title">—</h2>
+        <button id="panel-close">&times;</button>
+      </div>
+      <div id="panel-body"></div>
+    </div>
+  </div>
+  <div id="safety">
+    <div id="safety-header">
+      <span>&#9660; safety broadcasts</span>
+      <span class="badge" id="safety-count">0</span>
+    </div>
+    <div id="safety-body">
+      <div class="safety-empty" id="safety-empty">no safety broadcasts received</div>
+      <div id="safety-list"></div>
+    </div>
+  </div>
+
+  <script>
+    const shipCountEl = document.getElementById("ship-count");
+    const panelEl = document.getElementById("panel");
+    const panelTitle = document.getElementById("panel-title");
+    const panelBody = document.getElementById("panel-body");
+    const panelClose = document.getElementById("panel-close");
+    const safetyEl = document.getElementById("safety");
+    const safetyHeader = document.getElementById("safety-header");
+    const safetyCount = document.getElementById("safety-count");
+    const safetyList = document.getElementById("safety-list");
+    const safetyEmpty = document.getElementById("safety-empty");
+
+    const map = L.map("map").setView([37.65, -122.4], 12);
+
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+      maxZoom: 19,
+    }).addTo(map);
+
+    const markers = new Map();
+    let selectedMmsi = null;
+    let shipData = new Map();
+
+    // --- marker helpers ---
+
+    const NAV_COLORS = {
+      "underway/engine": "#4a4", "underway/sailing": "#4a4",
+      "at anchor": "#cc3",
+      "moored": "#d90",
+      "aground": "#d05030", "not under command": "#d05030",
+      "fishing": "#69c",
+      "restricted maneuverability": "#d90",
+      "constrained by draught": "#d90",
+    };
+
+    function markerColor(s) {
+      return NAV_COLORS[s.navStatus] || "#888";
+    }
+
+    function markerRotation(s) {
+      if (s.heading != null) return s.heading;
+      if (s.course != null) return s.course;
+      return 0;
+    }
+
+    const PX_PER_METER = 0.2;
+
+    function makeIcon(s) {
+      const color = markerColor(s);
+      const rot = markerRotation(s);
+      const selected = s.mmsi === selectedMmsi;
+      const len = s.length || 20;
+      const beam = s.beam || Math.max(4, len * 0.15);
+      const h = Math.max(12, Math.min(60, len * PX_PER_METER));
+      const w = Math.max(5, Math.min(24, beam * PX_PER_METER));
+      const sw = selected ? 1.5 : 0.6;
+      const stroke = selected ? "#fff" : "#111";
+      const vw = 10;
+      const vh = 30;
+      const hull = `M ${vw/2},0 L ${vw},${vh * 0.3} L ${vw},${vh * 0.92} Q ${vw},${vh} ${vw * 0.75},${vh} L ${vw * 0.25},${vh} Q 0,${vh} 0,${vh * 0.92} L 0,${vh * 0.3} Z`;
+      return L.divIcon({
+        className: "",
+        html: `<svg width="${w}" height="${h}" viewBox="0 0 ${vw} ${vh}" style="transform:rotate(${rot}deg)"><path d="${hull}" fill="${color}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/></svg>`,
+        iconSize: [w, h],
+        iconAnchor: [w / 2, h / 2],
+      });
+    }
+
+    // --- tooltip ---
+
+    function tooltipContent(s) {
+      const name = s.name || String(s.mmsi);
+      const parts = [];
+      if (s.speed != null) parts.push(`${s.speed.toFixed(1)} kn`);
+      if (s.course != null) parts.push(`COG ${String(Math.round(s.course)).padStart(3, "0")}°`);
+      if (s.navStatus) parts.push(s.navStatus);
+      return name + (parts.length ? "\n" + parts.join("  ") : "");
+    }
+
+    // --- detail panel ---
+
+    const SHIP_TYPES = {
+      20: "wing in ground", 30: "fishing", 31: "towing", 32: "towing (large)",
+      33: "dredging", 34: "diving ops", 35: "military ops", 36: "sailing",
+      37: "pleasure craft", 40: "high-speed craft", 50: "pilot vessel",
+      51: "search & rescue", 52: "tug", 53: "port tender", 55: "law enforcement",
+      60: "passenger", 70: "cargo", 80: "tanker", 90: "other",
+    };
+
+    function shipTypeName(code) {
+      if (!code) return null;
+      if (SHIP_TYPES[code]) return SHIP_TYPES[code];
+      const decade = Math.floor(code / 10) * 10;
+      if (SHIP_TYPES[decade]) return SHIP_TYPES[decade];
+      return String(code);
+    }
+
+    function formatEta(eta) {
+      if (!eta) return null;
+      const m = String(eta.month).padStart(2, "0");
+      const d = String(eta.day).padStart(2, "0");
+      const h = String(eta.hour).padStart(2, "0");
+      const min = String(eta.minute).padStart(2, "0");
+      return `${m}-${d} ${h}:${min}`;
+    }
+
+    function relativeTime(ts) {
+      if (!ts) return "—";
+      const sec = Math.round((Date.now() - ts) / 1000);
+      if (sec < 5) return "just now";
+      if (sec < 60) return sec + "s ago";
+      if (sec < 3600) return Math.floor(sec / 60) + "m ago";
+      return Math.floor(sec / 3600) + "h ago";
+    }
+
+    function showPanel(s) {
+      selectedMmsi = s.mmsi;
+      panelTitle.textContent = s.name || String(s.mmsi);
+
+      const rows = [
+        ["mmsi", s.mmsi],
+        ["imo", s.imo || null],
+        ["call sign", s.callSign || null],
+        ["type", shipTypeName(s.shipType)],
+        ["nav status", s.navStatus || null],
+        ["speed", s.speed != null ? s.speed.toFixed(1) + " kn" : null],
+        ["course", s.course != null ? Math.round(s.course) + "°" : null],
+        ["heading", s.heading != null ? s.heading + "°" : null],
+        ["rate of turn", s.rateOfTurn != null ? s.rateOfTurn + "°/min" : null],
+        ["length", s.length ? s.length + " m" : null],
+        ["beam", s.beam ? s.beam + " m" : null],
+        ["draught", s.draught ? s.draught + " m" : null],
+        ["destination", s.destination || null],
+        ["eta", formatEta(s.eta)],
+        ["updated", relativeTime(s.t)],
+      ];
+
+      panelBody.innerHTML = rows
+        .filter(([, v]) => v != null)
+        .map(([k, v]) => `<div class="prow"><span class="pk">${k}</span><span class="pv">${v}</span></div>`)
+        .join("");
+
+      panelEl.classList.add("open");
+      setTimeout(() => map.invalidateSize(), 50);
+      refreshMarkerIcons();
+    }
+
+    function closePanel() {
+      selectedMmsi = null;
+      panelEl.classList.remove("open");
+      setTimeout(() => map.invalidateSize(), 50);
+      refreshMarkerIcons();
+    }
+
+    panelClose.addEventListener("click", closePanel);
+
+    function refreshMarkerIcons() {
+      for (const [mmsi, m] of markers) {
+        const s = shipData.get(mmsi);
+        if (s) m.setIcon(makeIcon(s));
+      }
+    }
+
+    // --- safety log ---
+
+    safetyHeader.addEventListener("click", () => {
+      safetyEl.classList.toggle("open");
+    });
+
+    function renderSafety(messages) {
+      safetyCount.textContent = messages.length;
+      safetyEl.classList.toggle("has-messages", messages.length > 0);
+      if (messages.length === 0) {
+        safetyEmpty.style.display = "";
+        safetyList.innerHTML = "";
+        return;
+      }
+      safetyEmpty.style.display = "none";
+      safetyList.innerHTML = [...messages].reverse().map(m => {
+        const d = new Date(m.t);
+        const ts = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+        return `<div class="safety-msg"><span class="ts">[${ts}]</span> ${m.mmsi} — ${m.text}</div>`;
+      }).join("");
+    }
+
+    // --- poll loop ---
+
+    async function poll() {
+      try {
+        const res = await fetch("/api/ships");
+        const data = await res.json();
+        shipCountEl.textContent = data.count;
+
+        const seen = new Set();
+        for (const s of data.ships) {
+          if (s.lat == null || s.lon == null) continue;
+          seen.add(s.mmsi);
+          shipData.set(s.mmsi, s);
+
+          if (markers.has(s.mmsi)) {
+            const m = markers.get(s.mmsi);
+            m.setLatLng([s.lat, s.lon]);
+            m.setIcon(makeIcon(s));
+            m.setTooltipContent(tooltipContent(s));
+          } else {
+            const m = L.marker([s.lat, s.lon], { icon: makeIcon(s) })
+              .bindTooltip(tooltipContent(s), { className: "ship-tip", direction: "top", offset: [0, -6] })
+              .on("click", () => showPanel(s))
+              .addTo(map);
+            markers.set(s.mmsi, m);
+          }
+        }
+
+        for (const [mmsi, m] of markers) {
+          if (!seen.has(mmsi)) {
+            m.remove();
+            markers.delete(mmsi);
+            shipData.delete(mmsi);
+          }
+        }
+
+        // update panel if open
+        if (selectedMmsi && shipData.has(selectedMmsi)) {
+          showPanel(shipData.get(selectedMmsi));
+        }
+
+        renderSafety(data.safetyMessages || []);
+      } catch {
+        // poll failed, will retry
+      }
+    }
+
+    poll();
+    setInterval(poll, 5000);
+  </script>
+</body>
+</html>
